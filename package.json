@@ -1,0 +1,43 @@
+{
+  "name": "claude-session-delete",
+  "displayName": "Claude Code session delete",
+  "description": "Adds a Delete button to the Claude Code panels: moves the chosen sessions of the workspace (transcript and sidecar folder) to the Recycle Bin / Trash. The Claude Code extension can only archive them (anthropics/claude-code#91945).",
+  "version": "0.0.2",
+  "publisher": "6801318d8d",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeSessionDelete.delete",
+        "title": "Claude Code: Delete Sessions…",
+        "icon": "$(trash)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "claudeSessionDelete.delete",
+          "when": "view == claudeVSCodeSessionsList || view == claudeVSCodeSidebar || view == claudeVSCodeSidebarSecondary",
+          "group": "navigation"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "claudeSessionDelete.delete",
+          "when": "webviewId == 'claudeVSCodePanel'"
+        }
+      ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/6801318d8d/claude-code-session-delete"
+  }
+}

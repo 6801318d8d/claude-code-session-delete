@@ -1,0 +1,45 @@
+// Self-check of sessions.js: node test_sessions.js (no VS Code needed).
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { projectDir, title, hidden, listSessions } = require("./sessions");
+
+const j = (o) => JSON.stringify(o);
+const user = j({ type: "user", parentUuid: null, message: { role: "user", content: "Fix the   flaky test\nplease" } });
+
+assert.strictEqual(path.basename(projectDir("c:\\work\\my_project", "X")), "c--work-my-project");
+assert.strictEqual(path.basename(projectDir("/home/me/my.app", "X")), "-home-me-my-app");
+assert.strictEqual(projectDir("c:\\" + "a".repeat(300), "X"), null);
+
+// title: rename beats AI title, the later record wins, then last prompt, then the first prompt
+const ai = (t) => j({ type: "ai-title", aiTitle: t });
+const custom = (t) => j({ type: "custom-title", customTitle: t });
+assert.strictEqual(title([user, ai("Old")].join("\n"), [ai("New"), custom("Mine")].join("\n")), "Mine");
+assert.strictEqual(title(user, [ai("Old"), ai("New")].join("\n")), "New");
+assert.strictEqual(title(user, j({ type: "last-prompt", lastPrompt: "Last" })), "Last");
+assert.strictEqual(title(user, '{"type":"ai-title","aiTi'), "Fix the flaky test please");
+
+assert.strictEqual(hidden(j({ isSidechain: true }) + "\n" + user, ""), true);
+assert.strictEqual(hidden(j({ type: "user", parentUuid: null, entrypoint: "sdk-cli" }), ""), true);
+assert.strictEqual(hidden(user, ""), false);
+
+// listSessions on a temporary config dir: a sidechain is left out, the sidecar folder counts in the size
+(async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "csd_"));
+  const ws = path.join(tmp, "ws");
+  fs.mkdirSync(ws);
+  const dir = projectDir(fs.realpathSync(ws), tmp);
+  fs.mkdirSync(path.join(dir, "11111111-1111-1111-1111-111111111111"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "11111111-1111-1111-1111-111111111111", "x.txt"), "12345");
+  fs.writeFileSync(path.join(dir, "11111111-1111-1111-1111-111111111111.jsonl"), user + "\n" + ai("Kept") + "\n");
+  fs.writeFileSync(path.join(dir, "22222222-2222-2222-2222-222222222222.jsonl"), j({ isSidechain: true }) + "\n");
+  fs.writeFileSync(path.join(dir, "notes.jsonl"), user);
+  const { sessions } = await listSessions(ws, { configDir: tmp, stateDb: path.join(tmp, "none.vscdb") });
+  assert.strictEqual(sessions.length, 1);
+  assert.strictEqual(sessions[0].title, "Kept");
+  assert.strictEqual(sessions[0].archived, false);
+  assert.strictEqual(sessions[0].size, fs.statSync(sessions[0].file).size + 5);
+  fs.rmSync(tmp, { recursive: true });
+  console.log("ok");
+})().catch((e) => { console.error(e); process.exit(1); });

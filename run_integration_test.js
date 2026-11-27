@@ -1,0 +1,52 @@
+// Runs test_extension.js in a separate VS Code instance (own profile and extensions folder, fake ~/.claude):
+//   node run_integration_test.js [path of the VS Code executable]
+// Default executable: %LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe (Windows user install).
+const { spawnSync } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { projectDir } = require("./sessions");
+
+const exe = process.argv[2] || path.join(process.env.LOCALAPPDATA || "", "Programs", "Microsoft VS Code", "Code.exe");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "csd_it_"));
+const ws = path.join(tmp, "workspace");
+fs.mkdirSync(ws);
+const dir = projectDir(fs.realpathSync.native(ws), path.join(tmp, "claude"));
+fs.mkdirSync(dir, { recursive: true });
+
+const line = (o) => JSON.stringify(o) + "\n";
+const user = line({ type: "user", parentUuid: null, message: { role: "user", content: "hello" } });
+const oldId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+const newId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+const files = {
+  oldFile: path.join(dir, `${oldId}.jsonl`),
+  oldSidecar: path.join(dir, oldId),
+  newFile: path.join(dir, `${newId}.jsonl`),
+};
+fs.writeFileSync(files.oldFile, user + line({ type: "ai-title", aiTitle: "Old session" }));
+fs.mkdirSync(files.oldSidecar);
+fs.writeFileSync(path.join(files.oldSidecar, "tool_result.txt"), "x");
+const hourAgo = new Date(Date.now() - 3600e3);
+fs.utimesSync(files.oldFile, hourAgo, hourAgo);
+fs.writeFileSync(files.newFile, user + line({ type: "ai-title", aiTitle: "Session in use" }));
+
+const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(tmp, "claude"), CSD_TEST: JSON.stringify(files) };
+delete env.ELECTRON_RUN_AS_NODE; // set inside VS Code terminals; even empty it makes Code.exe run as plain node
+console.log(`running ${exe} on ${ws} ...`);
+const r = spawnSync(exe, [
+  `--extensionDevelopmentPath=${__dirname}`,
+  `--extensionTestsPath=${path.join(__dirname, "test_extension.js")}`,
+  `--user-data-dir=${path.join(tmp, "user")}`,
+  `--extensions-dir=${path.join(tmp, "extensions")}`,
+  "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--new-window", ws,
+], { env, encoding: "utf8", timeout: 120e3 });
+const out = `${r.stdout || ""}${r.stderr || ""}`;
+console.log(out.split("\n").filter((l) => /assert|fail/i.test(l)).slice(-20).join("\n"));
+// checked here too, so a test that never ran cannot pass
+const moved = !fs.existsSync(files.oldFile) && !fs.existsSync(files.oldSidecar) && fs.existsSync(files.newFile);
+fs.rmSync(tmp, { recursive: true, force: true });
+if (r.status !== 0 || !moved) {
+  console.error(`FAILED: exit ${r.status}${r.error ? `, ${r.error.message}` : ""}`);
+  process.exit(1);
+}
+console.log("ok");

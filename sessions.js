@@ -1,0 +1,133 @@
+// Lists the Claude Code sessions of a workspace folder as the Claude Code extension's session list shows them
+// (read from its extension.js, version 2.1.332): transcripts ~/.claude/projects/<folder>/<id>.jsonl, title from the
+// first and last 64 KiB, sidechain and SDK sessions left out. No vscode import, so test_sessions.js runs it with node.
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const CHUNK = 65536;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SDK = /"entrypoint":\s*"(sdk-cli|sdk-ts|sdk-py)"/;
+const DAEMON = /"sessionKind":\s*"daemon(-worker)?"/;
+
+function projectDir(folder, configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")) {
+  const name = folder.replace(/[^a-zA-Z0-9]/g, "-");
+  // shortcut: Claude Code shortens names over 200 characters with a hash not reproduced here; such folders are not found
+  if (name.length > 200) return null;
+  return path.join(configDir, "projects", name);
+}
+
+// Last string value of `field` in the JSON lines of `text` (of records of `type`, if given); cut lines are skipped.
+function lastField(text, field, type) {
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line.includes(`"${field}":`)) continue;
+    try {
+      const rec = JSON.parse(line);
+      if ((type === undefined || rec.type === type) && typeof rec[field] === "string") return rec[field];
+    } catch {
+      // a line cut by the 64 KiB window
+    }
+  }
+  return undefined;
+}
+
+function firstPrompt(head) {
+  for (const line of head.split("\n")) {
+    if (!line.includes('"type":"user"') || line.includes('"tool_result"')) continue;
+    if (line.includes('"isMeta":true') || line.includes('"isCompactSummary":true')) continue;
+    try {
+      const content = JSON.parse(line).message?.content;
+      const text = typeof content === "string" ? content : content?.find((b) => b.type === "text")?.text;
+      if (text?.trim()) return text.trim().replace(/\s+/g, " ").slice(0, 80);
+    } catch {
+      // cut line
+    }
+  }
+  return undefined;
+}
+
+function title(head, tail) {
+  return (
+    lastField(tail, "customTitle", "custom-title") ?? lastField(head, "customTitle", "custom-title") ??
+    lastField(tail, "aiTitle", "ai-title") ?? lastField(head, "aiTitle", "ai-title") ??
+    lastField(tail, "lastPrompt") ?? lastField(tail, "summary") ?? firstPrompt(head) ?? "(untitled)"
+  );
+}
+
+// Sessions the Claude Code list does not show: subagent sidechains, SDK runs, daemons.
+function hidden(head, tail) {
+  const first = head.slice(0, head.indexOf("\n") >>> 0);
+  if (first.includes('"isSidechain":true')) return true;
+  const parentLine = head.split("\n").find((l) => l.includes('"parentUuid":')) ?? head;
+  return SDK.test(head) || SDK.test(tail) || DAEMON.test(parentLine);
+}
+
+async function headTail(file) {
+  const fh = await fs.promises.open(file, "r");
+  try {
+    const { size, mtimeMs } = await fh.stat();
+    const buf = Buffer.alloc(Math.min(CHUNK, size));
+    await fh.read(buf, 0, buf.length, 0);
+    const head = buf.toString("utf8");
+    let tail = head;
+    if (size > CHUNK) {
+      await fh.read(buf, 0, CHUNK, size - CHUNK);
+      tail = buf.toString("utf8");
+    }
+    return { head, tail, size, mtimeMs };
+  } finally {
+    await fh.close();
+  }
+}
+
+async function dirSize(dir) {
+  let total = 0;
+  for (const e of await fs.promises.readdir(dir, { withFileTypes: true, recursive: true })) {
+    if (e.isFile()) total += (await fs.promises.stat(path.join(e.parentPath, e.name))).size;
+  }
+  return total;
+}
+
+// Ids the Claude Code extension keeps as archived, from VS Code's global state (state.vscdb); empty if it cannot be read.
+function archivedIds(stateDb) {
+  if (!stateDb) return new Set();
+  try {
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(stateDb, { readOnly: true });
+    try {
+      const row = db.prepare("select value from ItemTable where key = 'Anthropic.claude-code'").get();
+      return new Set(row ? JSON.parse(row.value).hiddenSessionIds ?? [] : []);
+    } finally {
+      db.close();
+    }
+  } catch {
+    return new Set();
+  }
+}
+
+async function listSessions(folder, opts = {}) {
+  const real = await fs.promises.realpath(folder).catch(() => folder);
+  const dir = projectDir(real, opts.configDir);
+  if (!dir || !fs.existsSync(dir)) return { dir, sessions: [] };
+  const archived = archivedIds(opts.stateDb);
+  const sessions = [];
+  for (const name of await fs.promises.readdir(dir)) {
+    const id = name.slice(0, -6);
+    if (!name.endsWith(".jsonl") || !UUID.test(id)) continue;
+    const file = path.join(dir, name);
+    const { head, tail, size, mtimeMs } = await headTail(file);
+    if (!head || hidden(head, tail)) continue;
+    const sidecar = path.join(dir, id);
+    const hasSidecar = fs.existsSync(sidecar);
+    sessions.push({
+      id, file, sidecar: hasSidecar ? sidecar : null, mtimeMs, archived: archived.has(id),
+      title: title(head, tail), size: size + (hasSidecar ? await dirSize(sidecar) : 0),
+    });
+  }
+  sessions.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return { dir, sessions };
+}
+
+module.exports = { projectDir, title, hidden, listSessions, archivedIds };
