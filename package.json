@@ -2,7 +2,7 @@
   "name": "claude-session-delete",
   "displayName": "Claude Code session delete",
   "description": "Adds a Delete button to the Claude Code panels: moves the chosen sessions of the workspace (transcript and sidecar folder) to the Recycle Bin / Trash. The Claude Code extension can only archive them (anthropics/claude-code#91945).",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "publisher": "6801318d8d",
   "license": "MIT",
   "engines": {

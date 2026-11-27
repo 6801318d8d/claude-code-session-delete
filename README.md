@@ -29,8 +29,9 @@ interrupts Claude turns in progress).
 2. It marks the archived ones, read from VS Code's global state (`state.vscdb`, key
    `Anthropic.claude-code`, `hiddenSessionIds`) with `node:sqlite` (VS Code with Node 22.5 or later;
    otherwise no marks).
-3. It leaves out the sessions written in the last 5 minutes, which may be open, and checks again before
-   moving each one.
+3. It lists the sessions written in the last 5 minutes apart, under "In use", with a padlock: they may be
+   open, and Claude would write an open session again half-empty, so they are skipped even when ticked.
+   It checks again before moving each session.
 4. It moves each ticked session, transcript and sidecar folder `<id>/`, to the Recycle Bin / Trash with
    VS Code's own file API.
 

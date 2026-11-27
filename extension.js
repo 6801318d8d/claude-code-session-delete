@@ -21,26 +21,38 @@ async function trash(p) {
 async function deleteSessions(stateDb) {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
   const { dir, sessions } = await listSessions(folder, { stateDb });
-  const now = Date.now();
-  const free = sessions.filter((s) => now - s.mtimeMs >= IN_USE_MS);
-  const busy = sessions.length - free.length;
-  if (free.length === 0) {
-    vscode.window.showInformationMessage(
-      `No Claude Code sessions to delete for ${folder}` + (busy ? ` (${busy} in use, not listed).` : "."));
+  if (sessions.length === 0) {
+    vscode.window.showInformationMessage(`No Claude Code sessions for ${folder}.`);
     return;
   }
-  const items = free.map((s) => ({
+  const now = Date.now();
+  const inUse = (s) => now - s.mtimeMs < IN_USE_MS;
+  const free = sessions.filter((s) => !inUse(s)).map((s) => ({
     label: (s.archived ? "$(archive) " : "") + s.title,
     description: `${s.archived ? "archived · " : ""}${iso(s.mtimeMs)} · ${mb(s.size)}`,
     session: s,
   }));
-  const picked = await vscode.window.showQuickPick(items, {
+  // shown, so that no session seems missing, but never deleted: an open session would be written again half-empty
+  const busy = sessions.filter(inUse).map((s) => ({
+    label: `$(lock) ${s.title}`,
+    description: `in use, changed in the last 5 minutes: close it and wait · ${mb(s.size)}`,
+    session: s,
+    inUse: true,
+  }));
+  const items = busy.length ? [...free, { label: "In use", kind: vscode.QuickPickItemKind.Separator }, ...busy] : free;
+  const ticked = await vscode.window.showQuickPick(items, {
     canPickMany: true,
     matchOnDescription: true,
-    title: `Claude Code sessions of ${folder}` + (busy ? ` (${busy} in use, not listed)` : ""),
+    title: `Claude Code sessions of ${folder}`,
     placeHolder: `Tick the sessions to move to the ${BIN}; type "archived" and tick the top box to select all archived ones`,
   });
-  if (!picked?.length) return;
+  const skipped = ticked?.filter((p) => p.inUse) ?? [];
+  if (skipped.length) {
+    vscode.window.showWarningMessage(
+      `Skipped ${skipped.length} session(s) in use: close them and wait 5 minutes, then delete them.`);
+  }
+  const picked = ticked?.filter((p) => p.session && !p.inUse) ?? [];
+  if (!picked.length) return;
   const total = picked.reduce((n, p) => n + p.session.size, 0);
   const names = picked.slice(0, 15).map((p) => `• ${p.session.title}`).join("\n") + (picked.length > 15 ? "\n…" : "");
   const answer = await vscode.window.showWarningMessage(
