@@ -14,10 +14,17 @@ them: archived sessions pile up under "Archived sessions", with their full trans
 A list opens with the workspace's sessions on this PC and, under "Cloud", the cloud sessions of the
 Claude Code panel's Cloud tab (claude.ai/code sessions and Remote Control sessions), with their titles,
 last change, size and an "archived" mark.
-Tick the ones to delete and confirm: they are deleted permanently. Sessions on this PC do not go to the
-Recycle Bin / Trash; cloud sessions also disappear from claude.ai/code and the Claude app, as with
-"Delete" there. The deletion cannot be undone.
-To delete every archived session, type `archived` in the list and tick the box at the top.
+Tick the ones to remove ("Select All" and "Unselect All" are in the list's title bar) and choose in
+the confirmation dialog:
+
+- "Move to Recycle Bin" ("Move to Trash" on macOS and Linux): the sessions on this PC can be restored
+  from there; cloud sessions have no Recycle Bin and are left as they are;
+- "Delete permanently": nothing can be restored; cloud sessions also disappear from claude.ai/code and
+  the Claude app, as with "Delete" there.
+
+To remove every archived session, type `archived` in the list and press "Select All": it ticks the
+sessions that contain the typed text in their title or description (never one in use), and keeps those
+already ticked.
 
 The Claude Code list drops the deleted sessions after "Developer: Reload Window" (offered at the end; it
 interrupts Claude turns in progress).
@@ -35,9 +42,9 @@ interrupts Claude turns in progress).
    otherwise no marks).
 3. It lists the sessions written in the last 5 minutes apart, under "In use", with a padlock: they may be
    open, and Claude would write an open session again half-empty, so they are skipped even when ticked.
-   It checks again before moving each session.
-4. It deletes each ticked session, transcript and sidecar folder `<id>/`, permanently with VS Code's own
-   file API (no Recycle Bin / Trash).
+   It checks again before removing each session.
+4. It moves each ticked session, transcript and sidecar folder `<id>/`, to the Recycle Bin / Trash or
+   deletes it permanently, as chosen, with VS Code's own file API.
 5. Cloud sessions: it signs in with Claude Code's own claude.ai login (`.credentials.json` in
    `~/.claude`, organization from `~/.claude.json`), lists them with `GET /v1/sessions` and deletes the
    ticked ones with `DELETE /v1/sessions/<id>`, the calls the Claude Code extension and CLI use. Sessions
