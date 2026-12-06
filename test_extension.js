@@ -1,5 +1,5 @@
-// Integration test, run inside a VS Code instance by run_integration_test.js: the dialogs are stubbed, the move to the
-// Recycle Bin / Trash is real. Sessions: OLD (archived-like, an hour old, with a sidecar folder) and NEW (written now).
+// Integration test, run inside a VS Code instance by run_integration_test.js: the dialogs are stubbed, the permanent
+// deletion is real. Sessions: OLD (archived-like, an hour old, with a sidecar folder) and NEW (written now).
 const assert = require("assert");
 const fs = require("fs");
 const vscode = require("vscode");
@@ -19,6 +19,6 @@ exports.run = async () => {
   assert.deepStrictEqual(listed.map((i) => i.label), ["Old session", "In use", "$(lock) Session in use"],
     "the session in use is listed apart");
   assert.ok(warnings[0].startsWith("Skipped 1 session(s) in use"), `skip warning: ${warnings[0]}`);
-  assert.ok(!fs.existsSync(oldFile) && !fs.existsSync(oldSidecar), "old session moved to the bin");
+  assert.ok(!fs.existsSync(oldFile) && !fs.existsSync(oldSidecar), "old session deleted");
   assert.ok(fs.existsSync(newFile), "session in use kept");
 };

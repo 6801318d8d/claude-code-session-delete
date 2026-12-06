@@ -12,7 +12,8 @@ them: archived sessions pile up under "Archived sessions", with their full trans
 - Command Palette: "Claude Code: Delete Sessions…".
 
 A list of the workspace's sessions opens, with their titles, last change, size and an "archived" mark.
-Tick the ones to delete and confirm: they go to the Recycle Bin / Trash, so a mistake can be undone.
+Tick the ones to delete and confirm: they are deleted permanently. They do not go to the Recycle Bin /
+Trash, and the deletion cannot be undone.
 To delete every archived session, type `archived` in the list and tick the box at the top.
 
 The Claude Code list drops the deleted sessions after "Developer: Reload Window" (offered at the end; it
@@ -32,8 +33,8 @@ interrupts Claude turns in progress).
 3. It lists the sessions written in the last 5 minutes apart, under "In use", with a padlock: they may be
    open, and Claude would write an open session again half-empty, so they are skipped even when ticked.
    It checks again before moving each session.
-4. It moves each ticked session, transcript and sidecar folder `<id>/`, to the Recycle Bin / Trash with
-   VS Code's own file API.
+4. It deletes each ticked session, transcript and sidecar folder `<id>/`, permanently with VS Code's own
+   file API (no Recycle Bin / Trash).
 
 The ids of deleted sessions stay in `hiddenSessionIds`, where they are harmless.
 

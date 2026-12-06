@@ -1,6 +1,6 @@
 // A Delete button for Claude Code sessions: the Claude Code extension can only archive them, and archived sessions
 // pile up with their transcripts (anthropics/claude-code#91945). The chosen sessions of the workspace (transcript and
-// sidecar folder) go to the Recycle Bin / Trash, so a mistake can be undone.
+// sidecar folder) are deleted permanently, not moved to the Recycle Bin / Trash: the confirmation dialog says so.
 const vscode = require("vscode");
 const os = require("os");
 const fs = require("fs");
@@ -8,14 +8,13 @@ const path = require("path");
 const { listSessions } = require("./sessions");
 
 const IN_USE_MS = 5 * 60 * 1000; // a transcript written in the last 5 minutes may belong to an open session
-const BIN = process.platform === "win32" ? "Recycle Bin" : "Trash";
-const MOVE = `Move to ${BIN}`;
+const DELETE = "Delete permanently";
 
 const mb = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
 const iso = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace("T", " ");
 
-async function trash(p) {
-  await vscode.workspace.fs.delete(vscode.Uri.file(p), { recursive: true, useTrash: true });
+async function remove(p) {
+  await vscode.workspace.fs.delete(vscode.Uri.file(p), { recursive: true, useTrash: false });
 }
 
 async function deleteSessions(stateDb) {
@@ -44,7 +43,7 @@ async function deleteSessions(stateDb) {
     canPickMany: true,
     matchOnDescription: true,
     title: `Claude Code sessions of ${folder}`,
-    placeHolder: `Tick the sessions to move to the ${BIN}; type "archived" and tick the top box to select all archived ones`,
+    placeHolder: 'Tick the sessions to delete permanently; type "archived" and tick the top box to select all archived ones',
   });
   const skipped = ticked?.filter((p) => p.inUse) ?? [];
   if (skipped.length) {
@@ -56,27 +55,28 @@ async function deleteSessions(stateDb) {
   const total = picked.reduce((n, p) => n + p.session.size, 0);
   const names = picked.slice(0, 15).map((p) => `• ${p.session.title}`).join("\n") + (picked.length > 15 ? "\n…" : "");
   const answer = await vscode.window.showWarningMessage(
-    `Move ${picked.length} Claude Code session(s), ${mb(total)}, to the ${BIN}?`,
-    { modal: true, detail: `${names}\n\nFolder: ${dir}` }, MOVE);
-  if (answer !== MOVE) return;
+    `Delete ${picked.length} Claude Code session(s), ${mb(total)}, permanently?`,
+    { modal: true, detail: `${names}\n\nFolder: ${dir}\n\nThey are not moved to the Recycle Bin / Trash: this cannot be undone.` },
+    DELETE);
+  if (answer !== DELETE) return;
 
-  let moved = 0;
+  let deleted = 0;
   const failed = [];
   for (const { session: s } of picked) {
     try {
       // re-checked here: the session may have been resumed while the dialogs were open
       if (Date.now() - fs.statSync(s.file).mtimeMs < IN_USE_MS) throw new Error("written in the last 5 minutes");
-      await trash(s.file);
-      if (s.sidecar) await trash(s.sidecar);
-      moved++;
+      await remove(s.file);
+      if (s.sidecar) await remove(s.sidecar);
+      deleted++;
     } catch (e) {
       failed.push(`${s.title}: ${e.message}`);
     }
   }
-  if (failed.length) vscode.window.showErrorMessage(`Not moved: ${failed.join("; ")}`);
+  if (failed.length) vscode.window.showErrorMessage(`Not deleted: ${failed.join("; ")}`);
   const reload = "Reload Window";
   const choice = await vscode.window.showInformationMessage(
-    `Moved ${moved} session(s) to the ${BIN}. The Claude Code list drops them after "Reload Window" ` +
+    `Deleted ${deleted} session(s) permanently. The Claude Code list drops them after "Reload Window" ` +
     "(it interrupts Claude turns in progress).", reload);
   if (choice === reload) vscode.commands.executeCommand("workbench.action.reloadWindow");
 }

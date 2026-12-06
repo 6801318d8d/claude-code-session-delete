@@ -43,9 +43,9 @@ const r = spawnSync(exe, [
 const out = `${r.stdout || ""}${r.stderr || ""}`;
 console.log(out.split("\n").filter((l) => /assert|fail/i.test(l)).slice(-20).join("\n"));
 // checked here too, so a test that never ran cannot pass
-const moved = !fs.existsSync(files.oldFile) && !fs.existsSync(files.oldSidecar) && fs.existsSync(files.newFile);
+const deleted = !fs.existsSync(files.oldFile) && !fs.existsSync(files.oldSidecar) && fs.existsSync(files.newFile);
 fs.rmSync(tmp, { recursive: true, force: true });
-if (r.status !== 0 || !moved) {
+if (r.status !== 0 || !deleted) {
   console.error(`FAILED: exit ${r.status}${r.error ? `, ${r.error.message}` : ""}`);
   process.exit(1);
 }
