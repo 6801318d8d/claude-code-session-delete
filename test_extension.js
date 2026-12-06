@@ -16,7 +16,7 @@ exports.run = async () => {
   await vscode.extensions.getExtension("6801318d8d.claude-session-delete").activate();
   await vscode.commands.executeCommand("claudeSessionDelete.delete");
 
-  assert.deepStrictEqual(listed.map((i) => i.label), ["Old session", "In use", "$(lock) Session in use"],
+  assert.deepStrictEqual(listed.map((i) => i.label), ["This PC", "Old session", "In use", "$(lock) Session in use"],
     "the session in use is listed apart");
   assert.ok(warnings[0].startsWith("Skipped 1 session(s) in use"), `skip warning: ${warnings[0]}`);
   assert.ok(!fs.existsSync(oldFile) && !fs.existsSync(oldSidecar), "old session deleted");

@@ -11,9 +11,12 @@ them: archived sessions pile up under "Archived sessions", with their full trans
 - right-click inside a Claude Code editor tab;
 - Command Palette: "Claude Code: Delete Sessions…".
 
-A list of the workspace's sessions opens, with their titles, last change, size and an "archived" mark.
-Tick the ones to delete and confirm: they are deleted permanently. They do not go to the Recycle Bin /
-Trash, and the deletion cannot be undone.
+A list opens with the workspace's sessions on this PC and, under "Cloud", the cloud sessions of the
+Claude Code panel's Cloud tab (claude.ai/code sessions and Remote Control sessions), with their titles,
+last change, size and an "archived" mark.
+Tick the ones to delete and confirm: they are deleted permanently. Sessions on this PC do not go to the
+Recycle Bin / Trash; cloud sessions also disappear from claude.ai/code and the Claude app, as with
+"Delete" there. The deletion cannot be undone.
 To delete every archived session, type `archived` in the list and tick the box at the top.
 
 The Claude Code list drops the deleted sessions after "Developer: Reload Window" (offered at the end; it
@@ -35,6 +38,12 @@ interrupts Claude turns in progress).
    It checks again before moving each session.
 4. It deletes each ticked session, transcript and sidecar folder `<id>/`, permanently with VS Code's own
    file API (no Recycle Bin / Trash).
+5. Cloud sessions: it signs in with Claude Code's own claude.ai login (`.credentials.json` in
+   `~/.claude`, organization from `~/.claude.json`), lists them with `GET /v1/sessions` and deletes the
+   ticked ones with `DELETE /v1/sessions/<id>`, the calls the Claude Code extension and CLI use. Sessions
+   still running, waiting for an answer or changed in the last 5 minutes are listed under "In use" and
+   skipped. Without a claude.ai login (API key, cloud provider) no cloud sessions are listed; on macOS
+   Claude Code keeps the login in the Keychain, which this extension does not read.
 
 The ids of deleted sessions stay in `hiddenSessionIds`, where they are harmless.
 
@@ -51,6 +60,7 @@ Download the `.vsix` from the latest release, then:
 ## Develop
 
     node test_sessions.js            # unit tests, no VS Code needed
+    node test_cloud.js               # unit tests of the cloud calls, with a fake fetch
     node run_integration_test.js     # runs the command in a separate VS Code instance on fake sessions
     npx --yes @vscode/vsce@3.2.1 package
 

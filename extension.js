@@ -6,6 +6,7 @@ const os = require("os");
 const fs = require("fs");
 const path = require("path");
 const { listSessions } = require("./sessions");
+const { readAuth, listCloudSessions, deleteCloudSession } = require("./cloud");
 
 const IN_USE_MS = 5 * 60 * 1000; // a transcript written in the last 5 minutes may belong to an open session
 const DELETE = "Delete permanently";
@@ -20,7 +21,15 @@ async function remove(p) {
 async function deleteSessions(stateDb) {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
   const { dir, sessions } = await listSessions(folder, { stateDb });
-  if (sessions.length === 0) {
+  let auth;
+  let cloud = [];
+  try {
+    auth = readAuth();
+    if (auth) cloud = await listCloudSessions(auth);
+  } catch (e) {
+    vscode.window.showWarningMessage(`Cloud sessions not listed: ${e.message}`);
+  }
+  if (sessions.length === 0 && cloud.length === 0) {
     vscode.window.showInformationMessage(`No Claude Code sessions for ${folder}.`);
     return;
   }
@@ -38,11 +47,23 @@ async function deleteSessions(stateDb) {
     session: s,
     inUse: true,
   }));
-  const items = busy.length ? [...free, { label: "In use", kind: vscode.QuickPickItemKind.Separator }, ...busy] : free;
+  const cloudFree = cloud.filter((s) => !s.inUse).map((s) => ({
+    label: `$(cloud) ${s.archived ? "$(archive) " : ""}${s.title}`,
+    description: `cloud · ${s.archived ? "archived · " : ""}${s.remoteControl ? "Remote Control · " : ""}${iso(s.updatedMs)}`,
+    session: s,
+  }));
+  const cloudBusy = cloud.filter((s) => s.inUse).map((s) => ({
+    label: `$(lock) $(cloud) ${s.title}`,
+    description: `cloud · in use (${s.status}) or changed in the last 5 minutes: wait until it is idle`,
+    session: s,
+    inUse: true,
+  }));
+  const section = (label, list) => (list.length ? [{ label, kind: vscode.QuickPickItemKind.Separator }, ...list] : []);
+  const items = [...section("This PC", free), ...section("Cloud", cloudFree), ...section("In use", [...busy, ...cloudBusy])];
   const ticked = await vscode.window.showQuickPick(items, {
     canPickMany: true,
     matchOnDescription: true,
-    title: `Claude Code sessions of ${folder}`,
+    title: `Claude Code sessions of ${folder} and in the cloud`,
     placeHolder: 'Tick the sessions to delete permanently; type "archived" and tick the top box to select all archived ones',
   });
   const skipped = ticked?.filter((p) => p.inUse) ?? [];
@@ -52,11 +73,17 @@ async function deleteSessions(stateDb) {
   }
   const picked = ticked?.filter((p) => p.session && !p.inUse) ?? [];
   if (!picked.length) return;
-  const total = picked.reduce((n, p) => n + p.session.size, 0);
+  const local = picked.filter((p) => !p.session.cloud);
+  const remote = picked.length - local.length;
+  const total = local.reduce((n, p) => n + p.session.size, 0);
   const names = picked.slice(0, 15).map((p) => `• ${p.session.title}`).join("\n") + (picked.length > 15 ? "\n…" : "");
+  const where = [
+    local.length ? `${local.length} on this PC, ${mb(total)}, in ${dir}` : "",
+    remote ? `${remote} in the cloud: they also disappear from claude.ai/code and the Claude app` : "",
+  ].filter(Boolean).join("\n");
   const answer = await vscode.window.showWarningMessage(
-    `Delete ${picked.length} Claude Code session(s), ${mb(total)}, permanently?`,
-    { modal: true, detail: `${names}\n\nFolder: ${dir}\n\nThey are not moved to the Recycle Bin / Trash: this cannot be undone.` },
+    `Delete ${picked.length} Claude Code session(s) permanently?`,
+    { modal: true, detail: `${names}\n\n${where}\n\nNothing goes to a Recycle Bin / Trash: this cannot be undone.` },
     DELETE);
   if (answer !== DELETE) return;
 
@@ -64,6 +91,11 @@ async function deleteSessions(stateDb) {
   const failed = [];
   for (const { session: s } of picked) {
     try {
+      if (s.cloud) {
+        await deleteCloudSession(auth, s.id);
+        deleted++;
+        continue;
+      }
       // re-checked here: the session may have been resumed while the dialogs were open
       if (Date.now() - fs.statSync(s.file).mtimeMs < IN_USE_MS) throw new Error("written in the last 5 minutes");
       await remove(s.file);
