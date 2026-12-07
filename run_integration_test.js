@@ -29,6 +29,10 @@ fs.writeFileSync(path.join(files.oldSidecar, "tool_result.txt"), "x");
 const hourAgo = new Date(Date.now() - 3600e3);
 fs.utimesSync(files.oldFile, hourAgo, hourAgo);
 fs.writeFileSync(files.newFile, user + line({ type: "ai-title", aiTitle: "Session in use" }));
+// in use only because a running process (this script) has it open: its transcript is as old as the other one
+fs.utimesSync(files.newFile, hourAgo, hourAgo);
+fs.mkdirSync(path.join(tmp, "claude", "sessions"));
+fs.writeFileSync(path.join(tmp, "claude", "sessions", `${process.pid}.json`), line({ pid: process.pid, sessionId: newId }));
 
 const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(tmp, "claude"), CSD_TEST: JSON.stringify(files) };
 delete env.ELECTRON_RUN_AS_NODE; // set inside VS Code terminals; even empty it makes Code.exe run as plain node

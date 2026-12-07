@@ -3,7 +3,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { projectDir, title, hidden, listSessions, sessionsViewPart } = require("./sessions");
+const { projectDir, title, hidden, listSessions, sessionsViewPart, openSessionIds } = require("./sessions");
 
 const j = (o) => JSON.stringify(o);
 const user = j({ type: "user", parentUuid: null, message: { role: "user", content: "Fix the   flaky test\nplease" } });
@@ -40,6 +40,27 @@ assert.strictEqual(hidden(user, ""), false);
   assert.strictEqual(sessions[0].title, "Kept");
   assert.strictEqual(sessions[0].archived, false);
   assert.strictEqual(sessions[0].size, fs.statSync(sessions[0].file).size + 5);
+  // no registry folder: a session written just now counts as in use
+  assert.strictEqual(sessions[0].inUse, true);
+
+  // the registry of open sessions: a live process (this one), a dead one, a file being written
+  const reg = path.join(tmp, "sessions");
+  fs.mkdirSync(reg);
+  const dead = require("child_process").spawnSync(process.execPath, ["-e", "0"]).pid;
+  fs.writeFileSync(path.join(reg, `${process.pid}.json`), j({ pid: process.pid, sessionId: "open-1" }));
+  fs.writeFileSync(path.join(reg, `${dead}.json`), j({ pid: dead, sessionId: "closed-1" }));
+  fs.writeFileSync(path.join(reg, "1.json"), '{"pid":1,"sessi');
+  assert.deepStrictEqual([...openSessionIds(tmp)], ["open-1"]);
+  assert.strictEqual(openSessionIds(path.join(tmp, "nowhere")), null);
+  // with the registry, a session written just now but not open is free (closing a session writes to it once more)
+  const again = await listSessions(ws, { configDir: tmp, stateDb: path.join(tmp, "none.vscdb") });
+  assert.strictEqual(again.registry, true);
+  assert.strictEqual(again.sessions[0].inUse, false);
+  fs.writeFileSync(path.join(reg, `${process.pid}.json`), j({ pid: process.pid, sessionId: sessions[0].id }));
+  const old = new Date(Date.now() - 3600e3);
+  fs.utimesSync(sessions[0].file, old, old);
+  // an open session is in use however old its transcript
+  assert.strictEqual((await listSessions(ws, { configDir: tmp, stateDb: path.join(tmp, "none.vscdb") })).sessions[0].inUse, true);
 
   // sessionsViewPart: default place, container moved to the secondary side bar, view dragged elsewhere, no state
   const { DatabaseSync } = require("node:sqlite");

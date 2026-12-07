@@ -9,8 +9,48 @@ const CHUNK = 65536;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SDK = /"entrypoint":\s*"(sdk-cli|sdk-ts|sdk-py)"/;
 const DAEMON = /"sessionKind":\s*"daemon(-worker)?"/;
+const RECENT_MS = 5 * 60 * 1000;
 
-function projectDir(folder, configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")) {
+const defaultConfigDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM"; // exists, owned by another user
+  }
+}
+
+// Ids of the sessions open in a running Claude Code process. Claude Code (2.1.337) keeps <config>/sessions/<pid>.json
+// with the process's sessionId while the process runs, and removes it when the session's tab is closed. null when there
+// is no such folder (older Claude Code).
+// shortcut: an entry left by a crashed process whose pid was reused keeps its session locked (the safe side).
+function openSessionIds(configDir = defaultConfigDir()) {
+  const dir = path.join(configDir, "sessions");
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return null;
+  }
+  const ids = new Set();
+  for (const name of names.filter((n) => /^\d+\.json$/.test(n))) {
+    try {
+      const { pid, sessionId } = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+      if (sessionId && alive(pid)) ids.add(sessionId);
+    } catch {
+      // being written
+    }
+  }
+  return ids;
+}
+
+// Whether a session may be open: registered by a running process or, without the registry, written in the last 5 minutes.
+// A closed session is written once more as it closes, so its time alone would keep it locked for 5 minutes.
+const inUse = (open, id, mtimeMs, now = Date.now()) => (open ? open.has(id) : now - mtimeMs < RECENT_MS);
+
+function projectDir(folder, configDir = defaultConfigDir()) {
   const name = folder.replace(/[^a-zA-Z0-9]/g, "-");
   // shortcut: Claude Code shortens names over 200 characters with a hash not reproduced here; such folders are not found
   if (name.length > 200) return null;
@@ -125,8 +165,10 @@ function sessionsViewPart(stateDb) {
 async function listSessions(folder, opts = {}) {
   const real = await fs.promises.realpath(folder).catch(() => folder);
   const dir = projectDir(real, opts.configDir);
-  if (!dir || !fs.existsSync(dir)) return { dir, sessions: [] };
+  const open = openSessionIds(opts.configDir);
+  if (!dir || !fs.existsSync(dir)) return { dir, sessions: [], registry: !!open };
   const archived = archivedIds(opts.stateDb);
+  const now = Date.now();
   const sessions = [];
   for (const name of await fs.promises.readdir(dir)) {
     const id = name.slice(0, -6);
@@ -139,10 +181,11 @@ async function listSessions(folder, opts = {}) {
     sessions.push({
       id, file, sidecar: hasSidecar ? sidecar : null, mtimeMs, archived: archived.has(id),
       title: title(head, tail), size: size + (hasSidecar ? await dirSize(sidecar) : 0),
+      inUse: inUse(open, id, mtimeMs, now),
     });
   }
   sessions.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return { dir, sessions };
+  return { dir, sessions, registry: !!open };
 }
 
-module.exports = { projectDir, title, hidden, listSessions, archivedIds, sessionsViewPart };
+module.exports = { projectDir, title, hidden, listSessions, archivedIds, sessionsViewPart, openSessionIds, inUse };

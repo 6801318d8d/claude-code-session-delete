@@ -6,10 +6,9 @@ const vscode = require("vscode");
 const os = require("os");
 const fs = require("fs");
 const path = require("path");
-const { listSessions, sessionsViewPart } = require("./sessions");
+const { listSessions, sessionsViewPart, openSessionIds, inUse } = require("./sessions");
 const { readAuth, listCloudSessions, deleteCloudSession } = require("./cloud");
 
-const IN_USE_MS = 5 * 60 * 1000; // a transcript written in the last 5 minutes may belong to an open session
 const BIN = process.platform === "win32" ? "Recycle Bin" : "Trash";
 const TRASH = `Move to ${BIN}`;
 const DELETE = "Delete permanently";
@@ -94,7 +93,7 @@ async function refreshSessionsView(stateDb) {
 
 async function deleteSessions(stateDb, fromSessionsView) {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
-  const { dir, sessions } = await listSessions(folder, { stateDb });
+  const { dir, sessions, registry } = await listSessions(folder, { stateDb });
   let auth;
   let cloud = [];
   try {
@@ -107,17 +106,16 @@ async function deleteSessions(stateDb, fromSessionsView) {
     vscode.window.showInformationMessage(`No Claude Code sessions for ${folder}.`);
     return;
   }
-  const now = Date.now();
-  const inUse = (s) => now - s.mtimeMs < IN_USE_MS;
-  const free = sessions.filter((s) => !inUse(s)).map((s) => ({
+  const why = registry ? "open in Claude Code: close it first" : "changed in the last 5 minutes: close it and wait";
+  const free = sessions.filter((s) => !s.inUse).map((s) => ({
     label: (s.archived ? "$(archive) " : "") + s.title,
     description: `${s.archived ? "archived · " : ""}${iso(s.mtimeMs)} · ${mb(s.size)}`,
     session: s,
   }));
   // shown, so that no session seems missing, but never deleted: an open session would be written again half-empty
-  const busy = sessions.filter(inUse).map((s) => ({
+  const busy = sessions.filter((s) => s.inUse).map((s) => ({
     label: `$(lock) ${s.title}`,
-    description: `in use, changed in the last 5 minutes: close it and wait · ${mb(s.size)}`,
+    description: `in use, ${why} · ${mb(s.size)}`,
     session: s,
     inUse: true,
   }));
@@ -142,7 +140,7 @@ async function deleteSessions(stateDb, fromSessionsView) {
   const skipped = ticked?.filter((p) => p.inUse) ?? [];
   if (skipped.length) {
     vscode.window.showWarningMessage(
-      `Skipped ${skipped.length} session(s) in use: close them and wait 5 minutes, then delete them.`);
+      `Skipped ${skipped.length} session(s) in use: close them${registry ? "" : " and wait 5 minutes"}, then delete them.`);
   }
   const picked = ticked?.filter((p) => p.session && !p.inUse) ?? [];
   if (!picked.length) return;
@@ -182,7 +180,7 @@ async function deleteSessions(stateDb, fromSessionsView) {
         continue;
       }
       // re-checked here: the session may have been resumed while the dialogs were open
-      if (Date.now() - fs.statSync(s.file).mtimeMs < IN_USE_MS) throw new Error("written in the last 5 minutes");
+      if (inUse(openSessionIds(), s.id, fs.statSync(s.file).mtimeMs)) throw new Error(why);
       await remove(s.file, useTrash);
       if (s.sidecar) await remove(s.sidecar, useTrash);
       done++;

@@ -45,9 +45,12 @@ the deleted sessions disappear from it. Started elsewhere, switch the Cloud list
 2. It marks the archived ones, read from VS Code's global state (`state.vscdb`, key
    `Anthropic.claude-code`, `hiddenSessionIds`) with `node:sqlite` (VS Code with Node 22.5 or later;
    otherwise no marks).
-3. It lists the sessions written in the last 5 minutes apart, under "In use", with a padlock: they may be
-   open, and Claude would write an open session again half-empty, so they are skipped even when ticked.
-   It checks again before removing each session.
+3. It lists the sessions open in Claude Code apart, under "In use", with a padlock: Claude would write an
+   open session again half-empty, so they are skipped even when ticked. A session is open while a
+   running Claude Code process lists it in `~/.claude/sessions/<pid>.json`, the registry Claude Code
+   keeps of its processes; it is removed when the session's tab is closed. Without that folder (older
+   Claude Code) the sessions written in the last 5 minutes count as open. It checks again before
+   removing each session.
 4. It moves each ticked session, transcript and sidecar folder `<id>/`, to the Recycle Bin / Trash or
    deletes it permanently, as chosen, with VS Code's own file API.
 5. Cloud sessions: it signs in with Claude Code's own claude.ai login (`.credentials.json` in
