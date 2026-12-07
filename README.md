@@ -14,20 +14,25 @@ them: archived sessions pile up under "Archived sessions", with their full trans
 A list opens with the workspace's sessions on this PC and, under "Cloud", the cloud sessions of the
 Claude Code panel's Cloud tab (claude.ai/code sessions and Remote Control sessions), with their titles,
 last change, size and an "archived" mark.
-Tick the ones to remove ("Select All" and "Unselect All" are in the list's title bar) and choose in
-the confirmation dialog:
+Tick the ones to remove and choose in the confirmation dialog. "Select" and "Unselect", in the list's
+title bar, open a menu: "All", "All Local" (the sessions on this PC) or "All Cloud". The confirmation
+dialog offers:
 
 - "Move to Recycle Bin" ("Move to Trash" on macOS and Linux): the sessions on this PC can be restored
   from there; cloud sessions have no Recycle Bin and are left as they are;
 - "Delete permanently": nothing can be restored; cloud sessions also disappear from claude.ai/code and
   the Claude app, as with "Delete" there.
 
-To remove every archived session, type `archived` in the list and press "Select All": it ticks the
-sessions that contain the typed text in their title or description (never one in use), and keeps those
-already ticked.
+To remove every archived session, type `archived` in the list and choose "Select" → "All": it ticks
+the sessions that contain the typed text in their title or description (never one in use), and keeps
+those already ticked. "All Local" and "All Cloud" do the same for one kind of session; "Unselect"
+unticks all the ticked sessions, or those of one kind, whatever the typed text.
 
-The Claude Code list drops the deleted sessions after "Developer: Reload Window" (offered at the end; it
-interrupts Claude turns in progress).
+After deleting cloud sessions with the trash button of the "Sessions" view, the view closes and opens
+again for an instant: the Claude Code panel reads its Cloud list only when the list is shown again, so
+the deleted sessions disappear from it. Started elsewhere, switch the Cloud list to "Local" and back to
+"Cloud". The Claude Code list drops deleted sessions of this PC after "Developer: Reload Window"
+(offered at the end; it interrupts Claude turns in progress).
 
 ## How it works
 

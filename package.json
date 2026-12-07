@@ -2,7 +2,7 @@
   "name": "claude-session-delete",
   "displayName": "Claude Code session delete",
   "description": "Adds a Delete button to the Claude Code panels: moves the chosen sessions of the workspace on this PC (transcript and sidecar folder) to the Recycle Bin / Trash or deletes them permanently, and deletes cloud sessions (claude.ai/code, Remote Control). The Claude Code extension can only archive them (anthropics/claude-code#91945).",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "publisher": "6801318d8d",
   "license": "MIT",
   "engines": {
@@ -18,13 +18,29 @@
         "command": "claudeSessionDelete.delete",
         "title": "Claude Code: Delete Sessions…",
         "icon": "$(trash)"
+      },
+      {
+        "command": "claudeSessionDelete.deleteInSessionsView",
+        "title": "Claude Code: Delete Sessions…",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "claudeSessionDelete.deleteInSessionsView",
+          "when": "false"
+        }
+      ],
       "view/title": [
         {
+          "command": "claudeSessionDelete.deleteInSessionsView",
+          "when": "view == claudeVSCodeSessionsList",
+          "group": "navigation"
+        },
+        {
           "command": "claudeSessionDelete.delete",
-          "when": "view == claudeVSCodeSessionsList || view == claudeVSCodeSidebar || view == claudeVSCodeSidebarSecondary",
+          "when": "view == claudeVSCodeSidebar || view == claudeVSCodeSidebarSecondary",
           "group": "navigation"
         }
       ],

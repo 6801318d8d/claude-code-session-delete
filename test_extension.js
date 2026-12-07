@@ -1,16 +1,37 @@
 // Integration test, run inside a VS Code instance by run_integration_test.js: the dialogs are stubbed (the last button,
-// "Delete permanently", is chosen), the permanent deletion is real. Sessions: OLD (archived-like, an hour old, with a sidecar folder) and NEW (written now).
+// "Delete permanently", is chosen), the permanent deletion is real. Sessions: OLD (archived-like, an hour old, with a
+// sidecar folder), NEW (written now) and one cloud session, served by a fake fetch with a fake claude.ai login.
 const assert = require("assert");
 const fs = require("fs");
+const path = require("path");
 const vscode = require("vscode");
 
 exports.run = async () => {
   const { oldFile, oldSidecar, newFile } = JSON.parse(process.env.CSD_TEST);
+  const config = process.env.CLAUDE_CONFIG_DIR;
+  fs.writeFileSync(path.join(config, ".credentials.json"),
+    JSON.stringify({ claudeAiOauth: { accessToken: "tok", expiresAt: Date.now() + 3600e3 } }));
+  fs.writeFileSync(path.join(config, ".claude.json"), JSON.stringify({ oauthAccount: { organizationUuid: "org-1" } }));
+  const deletedCloud = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const reply = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+    if (init.method === "DELETE") {
+      deletedCloud.push(url.split("/").pop());
+      return reply({});
+    }
+    const hourAgo = new Date(Date.now() - 3600e3).toISOString();
+    return reply({ data: [{ id: "session_c1", title: "Cloud one", session_status: "idle", updated_at: hourAgo }] });
+  };
+
   let listed;
   const selections = [];
   const warnings = [];
   const labels = (items) => items.map((i) => i.label);
-  // the list: "Select All", "Unselect All", "Select All" again, then the session in use ticked by hand, then OK
+  // the list: each [button, menu choice] in turn, then the session in use ticked by hand, then OK
+  const steps = [[0, "All Local"], [0, "All Cloud"], [1, "All Local"], [1, "All"], [0, "All"], [1, undefined]];
+  let menuChoice;
+  vscode.window.showQuickPick = async (scopes) => scopes.find((s) => s.label === menuChoice);
+  let shows = 0;
   vscode.window.createQuickPick = () => {
     const on = {};
     const qp = {
@@ -20,13 +41,17 @@ exports.run = async () => {
       onDidAccept: (fn) => { on.accept = fn; },
       onDidHide: (fn) => { on.hide = fn; },
       show() {
+        if (shows++) return; // shown again after each menu
         listed = qp.items;
-        for (const b of [0, 1, 0]) {
-          on.button(qp.buttons[b]);
-          selections.push(labels(qp.selectedItems));
-        }
-        qp.selectedItems = [...qp.selectedItems, qp.items.find((i) => i.inUse)];
-        on.accept();
+        (async () => {
+          for (const [b, choice] of steps) {
+            menuChoice = choice;
+            await on.button(qp.buttons[b]);
+            selections.push(labels(qp.selectedItems));
+          }
+          qp.selectedItems = [...qp.selectedItems, qp.items.find((i) => i.inUse)];
+          on.accept();
+        })();
       },
       hide() { on.hide(); },
       dispose() {},
@@ -34,16 +59,31 @@ exports.run = async () => {
     return qp;
   };
   vscode.window.showWarningMessage = async (...args) => { warnings.push(args[0]); return args[args.length - 1]; };
-  vscode.window.showInformationMessage = async () => undefined;
+  let info;
+  vscode.window.showInformationMessage = async (msg) => { info = msg; };
   vscode.window.showErrorMessage = async (msg) => { throw new Error(msg); };
+  // the layout commands of the Sessions view refresh are recorded, not run (no Claude Code in this instance)
+  const ran = [];
+  const exec = vscode.commands.executeCommand;
+  vscode.commands.executeCommand = async (id, ...rest) => {
+    if (id.startsWith("workbench.action.close") || id === "claudeVSCodeSessionsList.focus") return void ran.push(id);
+    return exec.call(vscode.commands, id, ...rest);
+  };
 
   await vscode.extensions.getExtension("6801318d8d.claude-session-delete").activate();
-  await vscode.commands.executeCommand("claudeSessionDelete.delete");
+  await vscode.commands.executeCommand("claudeSessionDelete.deleteInSessionsView");
 
-  assert.deepStrictEqual(listed.map((i) => i.label), ["This PC", "Old session", "In use", "$(lock) Session in use"],
-    "the session in use is listed apart");
-  assert.deepStrictEqual(selections, [["Old session"], [], ["Old session"]], "Select All skips the session in use");
+  const cloud = "$(cloud) Cloud one";
+  assert.deepStrictEqual(listed.map((i) => i.label),
+    ["This PC", "Old session", "Cloud", cloud, "In use", "$(lock) Session in use"], "the session in use is listed apart");
+  assert.deepStrictEqual(selections, [
+    ["Old session"], ["Old session", cloud], [cloud], [], ["Old session", cloud], ["Old session", cloud],
+  ], "Select / Unselect by scope, never the session in use; a dismissed menu changes nothing");
   assert.ok(warnings[0].startsWith("Skipped 1 session(s) in use"), `skip warning: ${warnings[0]}`);
   assert.ok(!fs.existsSync(oldFile) && !fs.existsSync(oldSidecar), "old session deleted");
   assert.ok(fs.existsSync(newFile), "session in use kept");
+  assert.deepStrictEqual(deletedCloud, ["session_c1"], "cloud session deleted");
+  assert.deepStrictEqual(ran, ["workbench.action.closeSidebar", "claudeVSCodeSessionsList.focus"],
+    "the Sessions view is shown again, so that its Cloud list is read again");
+  assert.ok(!info.includes('"Local" and back'), `no hand refresh asked: ${info}`);
 };

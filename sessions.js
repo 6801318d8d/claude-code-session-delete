@@ -90,21 +90,36 @@ async function dirSize(dir) {
   return total;
 }
 
-// Ids the Claude Code extension keeps as archived, from VS Code's global state (state.vscdb); empty if it cannot be read.
-function archivedIds(stateDb) {
-  if (!stateDb) return new Set();
+// A JSON value of VS Code's global state (state.vscdb); undefined if it cannot be read (node:sqlite needs Node 22.5).
+function readState(stateDb, key) {
+  if (!stateDb) return undefined;
   try {
     const { DatabaseSync } = require("node:sqlite");
     const db = new DatabaseSync(stateDb, { readOnly: true });
     try {
-      const row = db.prepare("select value from ItemTable where key = 'Anthropic.claude-code'").get();
-      return new Set(row ? JSON.parse(row.value).hiddenSessionIds ?? [] : []);
+      const row = db.prepare("select value from ItemTable where key = ?").get(key);
+      return row ? JSON.parse(row.value) : undefined;
     } finally {
       db.close();
     }
   } catch {
-    return new Set();
+    return undefined;
   }
+}
+
+// Ids the Claude Code extension keeps as archived; empty if they cannot be read.
+function archivedIds(stateDb) {
+  return new Set(readState(stateDb, "Anthropic.claude-code")?.hiddenSessionIds ?? []);
+}
+
+// The part of the window that shows Claude Code's "Sessions" view: "Sidebar" (its default place), "Panel" or
+// "AuxiliaryBar" (the secondary side bar), from the layout VS Code keeps in views.customizations, where a moved view
+// container has its ViewContainerLocation 0, 1 or 2. null when the view itself was dragged into another container.
+function sessionsViewPart(stateDb) {
+  const layout = readState(stateDb, "views.customizations") ?? {};
+  if (layout.viewLocations?.claudeVSCodeSessionsList) return null;
+  const where = layout.viewContainerLocations?.["workbench.view.extension.claude-sessions-sidebar"] ?? 0;
+  return ["Sidebar", "Panel", "AuxiliaryBar"][where] ?? null;
 }
 
 async function listSessions(folder, opts = {}) {
@@ -130,4 +145,4 @@ async function listSessions(folder, opts = {}) {
   return { dir, sessions };
 }
 
-module.exports = { projectDir, title, hidden, listSessions, archivedIds };
+module.exports = { projectDir, title, hidden, listSessions, archivedIds, sessionsViewPart };

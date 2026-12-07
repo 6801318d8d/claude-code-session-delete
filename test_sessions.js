@@ -3,7 +3,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { projectDir, title, hidden, listSessions } = require("./sessions");
+const { projectDir, title, hidden, listSessions, sessionsViewPart } = require("./sessions");
 
 const j = (o) => JSON.stringify(o);
 const user = j({ type: "user", parentUuid: null, message: { role: "user", content: "Fix the   flaky test\nplease" } });
@@ -40,6 +40,20 @@ assert.strictEqual(hidden(user, ""), false);
   assert.strictEqual(sessions[0].title, "Kept");
   assert.strictEqual(sessions[0].archived, false);
   assert.strictEqual(sessions[0].size, fs.statSync(sessions[0].file).size + 5);
+
+  // sessionsViewPart: default place, container moved to the secondary side bar, view dragged elsewhere, no state
+  const { DatabaseSync } = require("node:sqlite");
+  const stateDb = path.join(tmp, "state.vscdb");
+  const db = new DatabaseSync(stateDb);
+  db.exec("create table ItemTable (key text unique on conflict replace, value blob)");
+  const layout = (v) => db.prepare("insert into ItemTable values ('views.customizations', ?)").run(j(v));
+  assert.strictEqual(sessionsViewPart(stateDb), "Sidebar");
+  layout({ viewContainerLocations: { "workbench.view.extension.claude-sessions-sidebar": 2 }, viewLocations: {} });
+  assert.strictEqual(sessionsViewPart(stateDb), "AuxiliaryBar");
+  layout({ viewContainerLocations: {}, viewLocations: { claudeVSCodeSessionsList: "workbench.panel.output" } });
+  assert.strictEqual(sessionsViewPart(stateDb), null);
+  db.close();
+  assert.strictEqual(sessionsViewPart(path.join(tmp, "none.vscdb")), "Sidebar");
   fs.rmSync(tmp, { recursive: true });
   console.log("ok");
 })().catch((e) => { console.error(e); process.exit(1); });
