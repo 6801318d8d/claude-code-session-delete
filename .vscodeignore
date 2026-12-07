@@ -1,5 +1,6 @@
 test_sessions.js
 test_cloud.js
+test_memories.js
 test_extension.js
 run_integration_test.js
 .gitignore

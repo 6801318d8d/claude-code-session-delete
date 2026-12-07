@@ -8,6 +8,7 @@ const fs = require("fs");
 const path = require("path");
 const { listSessions, sessionsViewPart, openSessionIds, inUse } = require("./sessions");
 const { readAuth, listCloudSessions, deleteCloudSession } = require("./cloud");
+const { listMemories, pruneIndex } = require("./memories");
 
 const BIN = process.platform === "win32" ? "Recycle Bin" : "Trash";
 const TRASH = `Move to ${BIN}`;
@@ -22,9 +23,10 @@ async function remove(p, useTrash) {
 
 // The menu of the "Select" and "Unselect" buttons.
 const SCOPES = [
-  { label: "All", has: () => true },
-  { label: "All Local", has: (s) => !s.cloud },
-  { label: "All Cloud", has: (s) => !!s.cloud },
+  { label: "All", description: "sessions and memories", has: () => true },
+  { label: "All Local", description: "sessions on this PC", has: (s) => !s.cloud && !s.memory },
+  { label: "All Cloud", description: "cloud sessions", has: (s) => !!s.cloud },
+  { label: "All Memories", description: "memories of this project", has: (s) => !!s.memory },
 ];
 
 // A multi-select list with "Select" and "Unselect" in its title bar, each opening the menu All / All Local / All Cloud;
@@ -45,7 +47,7 @@ function pickSessions(items, options) {
       inMenu = true;
       const scope = await vscode.window.showQuickPick(SCOPES, {
         title: button.tooltip,
-        placeHolder: button === select && filter ? `Sessions that contain "${filterText.trim()}", never those in use` :
+        placeHolder: button === select && filter ? `Those that contain "${filterText.trim()}", never the sessions in use` :
           button === select ? "Never the sessions in use" : undefined,
       });
       inMenu = false;
@@ -91,9 +93,21 @@ async function refreshSessionsView(stateDb) {
   return true;
 }
 
+// MEMORY.md without the entries of the removed memories; with the Recycle Bin, the old MEMORY.md goes there with them.
+async function pruneMemoryIndex(dir, names, useTrash) {
+  const index = path.join(dir, "MEMORY.md");
+  if (!names.length || !fs.existsSync(index)) return;
+  const text = fs.readFileSync(index, "utf8");
+  const pruned = pruneIndex(text, names);
+  if (pruned === text) return;
+  if (useTrash) await remove(index, true);
+  fs.writeFileSync(index, pruned);
+}
+
 async function deleteSessions(stateDb, fromSessionsView) {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
   const { dir, sessions, registry } = await listSessions(folder, { stateDb });
+  const { dir: memDir, memories } = await listMemories(folder);
   let auth;
   let cloud = [];
   try {
@@ -102,8 +116,8 @@ async function deleteSessions(stateDb, fromSessionsView) {
   } catch (e) {
     vscode.window.showWarningMessage(`Cloud sessions not listed: ${e.message}`);
   }
-  if (sessions.length === 0 && cloud.length === 0) {
-    vscode.window.showInformationMessage(`No Claude Code sessions for ${folder}.`);
+  if (sessions.length === 0 && cloud.length === 0 && memories.length === 0) {
+    vscode.window.showInformationMessage(`No Claude Code sessions or memories for ${folder}.`);
     return;
   }
   const why = registry ? "open in Claude Code: close it first" : "changed in the last 5 minutes: close it and wait";
@@ -130,12 +144,18 @@ async function deleteSessions(stateDb, fromSessionsView) {
     session: s,
     inUse: true,
   }));
+  const mem = memories.map((m) => ({
+    label: `$(book) ${m.title}`,
+    description: `memory · ${iso(m.mtimeMs)} · ${m.description}`,
+    session: m,
+  }));
   const section = (label, list) => (list.length ? [{ label, kind: vscode.QuickPickItemKind.Separator }, ...list] : []);
-  const items = [...section("This PC", free), ...section("Cloud", cloudFree), ...section("In use", [...busy, ...cloudBusy])];
+  const items = [...section("This PC", free), ...section("Cloud", cloudFree), ...section("Memories", mem),
+    ...section("In use", [...busy, ...cloudBusy])];
   const ticked = await pickSessions(items, {
     matchOnDescription: true,
-    title: `Claude Code sessions of ${folder} and in the cloud`,
-    placeholder: 'Tick the sessions to remove; "Select" (title bar) ticks all, local or cloud ones the filter shows, e.g. type "archived"',
+    title: `Claude Code sessions of ${folder} and in the cloud, and the project's memories`,
+    placeholder: 'Tick what to remove; "Select" (title bar) ticks all, local, cloud sessions or memories the filter shows, e.g. type "archived"',
   });
   const skipped = ticked?.filter((p) => p.inUse) ?? [];
   if (skipped.length) {
@@ -144,31 +164,43 @@ async function deleteSessions(stateDb, fromSessionsView) {
   }
   const picked = ticked?.filter((p) => p.session && !p.inUse) ?? [];
   if (!picked.length) return;
-  const local = picked.filter((p) => !p.session.cloud);
-  const remote = picked.length - local.length;
+  const local = picked.filter((p) => !p.session.cloud && !p.session.memory);
+  const memPicked = picked.filter((p) => p.session.memory);
+  const remote = picked.filter((p) => p.session.cloud).length;
   const total = local.reduce((n, p) => n + p.session.size, 0);
-  const names = picked.slice(0, 15).map((p) => `• ${p.session.title}`).join("\n") + (picked.length > 15 ? "\n…" : "");
+  const nMemories = (n) => `${n} memor${n === 1 ? "y" : "ies"}`;
+  const names = picked.slice(0, 15).map((p) => `• ${p.session.memory ? "Memory: " : ""}${p.session.title}`).join("\n") +
+    (picked.length > 15 ? "\n…" : "");
   const notes = [
-    local.length ? `${local.length} on this PC, ${mb(total)}, in ${dir}` : "",
-    remote ? `${remote} in the cloud: "${DELETE}" also removes them from claude.ai/code and the Claude app` : "",
+    local.length ? `${local.length} session(s) on this PC, ${mb(total)}, in ${dir}` : "",
+    remote ? `${remote} session(s) in the cloud: "${DELETE}" also removes them from claude.ai/code and the Claude app` : "",
+    memPicked.length ? `${nMemories(memPicked.length)} of this project, in ${memDir}; their lines leave MEMORY.md` : "",
     "",
-    local.length ? `"${TRASH}": the sessions on this PC can be restored from the ${BIN}.` : "",
+    local.length || memPicked.length ? `"${TRASH}": the sessions on this PC and the memories (with the old MEMORY.md) can be restored from the ${BIN}.` : "",
     `"${DELETE}": nothing can be restored.`,
-    local.length && remote ? `Cloud sessions have no ${BIN}: "${TRASH}" leaves them as they are.` : "",
+    remote && (local.length || memPicked.length) ? `Cloud sessions have no ${BIN}: "${TRASH}" leaves them as they are.` : "",
   ];
+  const what = [local.length + remote ? `${local.length + remote} Claude Code session(s)` : "",
+    memPicked.length ? nMemories(memPicked.length) : ""].filter(Boolean).join(" and ");
   const answer = await vscode.window.showWarningMessage(
-    `Remove ${picked.length} Claude Code session(s)?`,
-    { modal: true, detail: `${names}\n\n${notes.filter((n, i) => n || i === 2).join("\n")}` },
-    ...(local.length ? [TRASH] : []), DELETE);
+    `Remove ${what}?`,
+    { modal: true, detail: `${names}\n\n${notes.filter((n, i) => n || i === 3).join("\n")}` },
+    ...(local.length || memPicked.length ? [TRASH] : []), DELETE);
   if (answer !== TRASH && answer !== DELETE) return;
   const useTrash = answer === TRASH;
 
   let done = 0;
   let doneCloud = 0;
   let keptCloud = 0;
+  const removedMem = [];
   const failed = [];
   for (const { session: s } of picked) {
     try {
+      if (s.memory) {
+        await remove(s.file, useTrash);
+        removedMem.push(s.id);
+        continue;
+      }
       if (s.cloud) {
         if (useTrash) {
           keptCloud++;
@@ -188,13 +220,19 @@ async function deleteSessions(stateDb, fromSessionsView) {
       failed.push(`${s.title}: ${e.message}`);
     }
   }
+  try {
+    await pruneMemoryIndex(memDir, removedMem, useTrash);
+  } catch (e) {
+    failed.push(`MEMORY.md not updated: ${e.message}`);
+  }
   if (failed.length) vscode.window.showErrorMessage(`Not removed: ${failed.join("; ")}`);
   // started from the Sessions view, so the view is on screen and can be shown again; elsewhere it may be hidden
   const refreshed = doneCloud > 0 && fromSessionsView && await refreshSessionsView(stateDb);
   const doneLocal = done - doneCloud;
   const reload = "Reload Window";
+  const count = `${done} session(s)${removedMem.length ? ` and ${nMemories(removedMem.length)}` : ""}`;
   const choice = await vscode.window.showInformationMessage(
-    `${useTrash ? `Moved ${done} session(s) to the ${BIN}` : `Deleted ${done} session(s) permanently`}` +
+    `${useTrash ? `Moved ${count} to the ${BIN}` : `Deleted ${count} permanently`}` +
     `${keptCloud ? `; ${keptCloud} cloud session(s) left as they are (no ${BIN})` : ""}.` +
     (doneCloud && !refreshed ? ' If the Claude Code Cloud list still shows them, switch it to "Local" and back to "Cloud".' : "") +
     (doneLocal ? ' The Claude Code list drops those on this PC after "Reload Window" (it interrupts Claude turns in progress).' : ""),

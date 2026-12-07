@@ -22,12 +22,21 @@ const files = {
   oldFile: path.join(dir, `${oldId}.jsonl`),
   oldSidecar: path.join(dir, oldId),
   newFile: path.join(dir, `${newId}.jsonl`),
+  // the workspace is no git repository and no setting moves the memory: <config>/projects/<workspace>/memory
+  memIndex: path.join(dir, "memory", "MEMORY.md"),
+  memOld: path.join(dir, "memory", "old_note.md"),
+  memKept: path.join(dir, "memory", "kept_note.md"),
 };
+fs.mkdirSync(path.join(dir, "memory"));
+fs.writeFileSync(files.memIndex, "- [Old note](old_note.md) — gone\n- [Kept note](kept_note.md) — stays\n");
+fs.writeFileSync(files.memOld, "---\nname: old-note\ndescription: To delete\n---\nx\n");
+fs.writeFileSync(files.memKept, "---\nname: kept-note\ndescription: To keep\n---\ny\n");
 fs.writeFileSync(files.oldFile, user + line({ type: "ai-title", aiTitle: "Old session" }));
 fs.mkdirSync(files.oldSidecar);
 fs.writeFileSync(path.join(files.oldSidecar, "tool_result.txt"), "x");
 const hourAgo = new Date(Date.now() - 3600e3);
 fs.utimesSync(files.oldFile, hourAgo, hourAgo);
+fs.utimesSync(files.memOld, hourAgo, hourAgo); // listed after kept_note.md, the newer one
 fs.writeFileSync(files.newFile, user + line({ type: "ai-title", aiTitle: "Session in use" }));
 // in use only because a running process (this script) has it open: its transcript is as old as the other one
 fs.utimesSync(files.newFile, hourAgo, hourAgo);

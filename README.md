@@ -1,7 +1,7 @@
 # Claude Code session delete
 
-A small VS Code extension that deletes Claude Code sessions. The Claude Code extension can only archive
-them: archived sessions pile up under "Archived sessions", with their full transcripts on disk
+A small VS Code extension that deletes Claude Code sessions and the project's auto memories. The Claude
+Code extension can only archive sessions: archived sessions pile up under "Archived sessions", with their full transcripts on disk
 (anthropics/claude-code#91945). Not affiliated with Anthropic; it does not modify the Claude Code extension.
 
 ## Use
@@ -9,24 +9,25 @@ them: archived sessions pile up under "Archived sessions", with their full trans
 - the trash button in the header of the Claude Code panels ("Claude Code: Sessions" and the Claude Code
   sidebars);
 - right-click inside a Claude Code editor tab;
-- Command Palette: "Claude Code: Delete Sessions…".
+- Command Palette: "Claude Code: Delete Sessions and Memories…".
 
 A list opens with the workspace's sessions on this PC and, under "Cloud", the cloud sessions of the
 Claude Code panel's Cloud tab (claude.ai/code sessions and Remote Control sessions), with their titles,
-last change, size and an "archived" mark.
+last change, size and an "archived" mark, and under "Memories" the auto memories of the project: the
+notes Claude keeps for itself, one file each, with their name and description.
 Tick the ones to remove and choose in the confirmation dialog. "Select" and "Unselect", in the list's
-title bar, open a menu: "All", "All Local" (the sessions on this PC) or "All Cloud". The confirmation
+title bar, open a menu: "All", "All Local" (the sessions on this PC), "All Cloud" or "All Memories". The confirmation
 dialog offers:
 
-- "Move to Recycle Bin" ("Move to Trash" on macOS and Linux): the sessions on this PC can be restored
-  from there; cloud sessions have no Recycle Bin and are left as they are;
+- "Move to Recycle Bin" ("Move to Trash" on macOS and Linux): the sessions on this PC and the memories
+  (with the `MEMORY.md` they were listed in) can be restored from there; cloud sessions have no Recycle Bin and are left as they are;
 - "Delete permanently": nothing can be restored; cloud sessions also disappear from claude.ai/code and
   the Claude app, as with "Delete" there.
 
 To remove every archived session, type `archived` in the list and choose "Select" → "All": it ticks
-the sessions that contain the typed text in their title or description (never one in use), and keeps
-those already ticked. "All Local" and "All Cloud" do the same for one kind of session; "Unselect"
-unticks all the ticked sessions, or those of one kind, whatever the typed text.
+the sessions and memories that contain the typed text in their title or description (never one in use), and keeps
+those already ticked. "All Local", "All Cloud" and "All Memories" do the same for one kind; "Unselect"
+unticks everything ticked, or one kind, whatever the typed text.
 
 After deleting cloud sessions with the trash button of the "Sessions" view, the view closes and opens
 again for an instant: the Claude Code panel reads its Cloud list only when the list is shown again, so
@@ -59,10 +60,18 @@ the deleted sessions disappear from it. Started elsewhere, switch the Cloud list
    still running, waiting for an answer or changed in the last 5 minutes are listed under "In use" and
    skipped. Without a claude.ai login (API key, cloud provider) no cloud sessions are listed; on macOS
    Claude Code keeps the login in the Keychain, which this extension does not read.
+6. Memories: Claude Code's auto memory folder of the workspace, one Markdown file per memory indexed by
+   `MEMORY.md`: `autoMemoryDirectory` from the workspace's `.claude/settings.local.json`, its
+   `.claude/settings.json` or the user's `~/.claude/settings.json`, in that order; else
+   `~/.claude/projects/<repository>/memory`, named after the git repository's root as above (the main
+   working tree for a worktree), or after the workspace outside a repository. Name and description come
+   from each file's front matter. A removed memory's line leaves `MEMORY.md`. Sessions already open keep
+   the memories they loaded until they are restarted.
 
 The ids of deleted sessions stay in `hiddenSessionIds`, where they are harmless.
 
-Limits: workspace paths whose folder name would exceed 200 characters (Claude Code shortens them with a
+Limits: managed (policy) settings, `--settings` and `CLAUDE_CODE_PROJECT_DIR_NAME` are not read for
+the memory folder; workspace paths whose folder name would exceed 200 characters (Claude Code shortens them with a
 hash) and sessions of the workspace's git worktrees are not listed. Tested with Claude Code 2.1.332 and
 VS Code 1.148 on Windows 11; not yet on macOS or Linux.
 
@@ -76,6 +85,7 @@ Download the `.vsix` from the latest release, then:
 
     node test_sessions.js            # unit tests, no VS Code needed
     node test_cloud.js               # unit tests of the cloud calls, with a fake fetch
+    node test_memories.js            # unit tests of the memory folder and MEMORY.md
     node run_integration_test.js     # runs the command in a separate VS Code instance on fake sessions
     npx --yes @vscode/vsce@3.2.1 package
 
