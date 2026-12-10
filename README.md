@@ -1,6 +1,6 @@
 # Claude Code session delete
 
-A small VS Code extension that deletes Claude Code sessions and the project's auto memories. The Claude
+A small VS Code extension that deletes Claude Code sessions and auto memories, the project's and the global ones. The Claude
 Code extension can only archive sessions: archived sessions pile up under "Archived sessions", with their full transcripts on disk
 (anthropics/claude-code#91945). Not affiliated with Anthropic; it does not modify the Claude Code extension.
 
@@ -13,12 +13,14 @@ Code extension can only archive sessions: archived sessions pile up under "Archi
 
 A list opens with one section per kind, each with its count: "Sessions", the workspace's sessions on this PC;
 "Archived sessions", those of them that Claude Code archived; "Cloud", the cloud sessions of the
-Claude Code panel's Cloud tab (claude.ai/code sessions and Remote Control sessions); "Memories", the auto
+Claude Code panel's Cloud tab (claude.ai/code sessions and Remote Control sessions); "Project memories", the auto
 memories of the project: the notes Claude keeps for itself, one file each, with their name and description;
-"In use", the sessions open in Claude Code, shown but never removed. Sessions show their title, last change and size.
+"Global memories", the auto memories of the home folder, kept by the sessions started there (without a workspace
+folder), which serve as global memories; "In use", the sessions open in Claude Code, shown but never removed.
+Sessions show their title, last change and size.
 Tick the ones to remove and choose in the confirmation dialog. "Select" and "Unselect", in the list's
 title bar, open a menu: "All", "All Local" (the sessions on this PC), "All Archived" (the archived sessions on
-this PC), "All Cloud" or "All Memories". The confirmation
+this PC), "All Cloud", "All Project Memories" or "All Global Memories". The confirmation
 dialog offers:
 
 - "Move to Recycle Bin" ("Move to Trash" on macOS and Linux): the sessions on this PC and the memories
@@ -28,7 +30,8 @@ dialog offers:
 
 To remove every archived session, choose "Select" → "All Archived". With text typed in the list, "Select" → "All"
 ticks the sessions and memories that contain the typed text in their title or description (never one in use), and keeps
-those already ticked. "All Local", "All Archived", "All Cloud" and "All Memories" do the same for one kind; "Unselect"
+those already ticked. "All Local", "All Archived", "All Cloud", "All Project Memories" and "All Global Memories" do the
+same for one kind; "Unselect"
 unticks everything ticked, or one kind, whatever the typed text.
 
 After deleting cloud sessions with the trash button of the "Sessions" view, the view closes and opens
@@ -69,6 +72,10 @@ the deleted sessions disappear from it. Started elsewhere, switch the Cloud list
    working tree for a worktree), or after the workspace outside a repository. Name and description come
    from each file's front matter. A removed memory's line leaves `MEMORY.md`. Sessions already open keep
    the memories they loaded until they are restarted.
+7. Global memories: the memory folder of the home folder, found as in 6 (`~/.claude/projects/<home>/memory`
+   unless a setting moves it), with its own `MEMORY.md`. When the workspace's memory folder is that same folder
+   (the home folder itself, or one `autoMemoryDirectory` for every project), its memories are listed once, as
+   global memories.
 
 The ids of deleted sessions stay in `hiddenSessionIds`, where they are harmless.
 

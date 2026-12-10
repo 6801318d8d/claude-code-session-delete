@@ -27,8 +27,12 @@ const SCOPES = [
   { label: "All Local", description: "sessions on this PC", has: (s) => !s.cloud && !s.memory },
   { label: "All Archived", description: "archived sessions on this PC", has: (s) => !s.cloud && !s.memory && s.archived },
   { label: "All Cloud", description: "cloud sessions", has: (s) => !!s.cloud },
-  { label: "All Memories", description: "memories of this project", has: (s) => !!s.memory },
+  { label: "All Project Memories", description: "memories of this project", has: (s) => !!s.memory && !s.global },
+  { label: "All Global Memories", description: "memories of the sessions started in the home folder", has: (s) => !!s.global },
 ];
+
+// the same folder: a case-insensitive file system on Windows, where VS Code also lowercases the drive letter
+const samePath = (a, b) => (process.platform === "win32" ? a?.toLowerCase() === b?.toLowerCase() : a === b);
 
 // A multi-select list with "Select" and "Unselect" in its title bar, each opening the menu All / All Local / All Cloud;
 // resolves to the ticked items, or undefined when dismissed. VS Code shows one quick input at a time: the list hides
@@ -108,7 +112,13 @@ async function pruneMemoryIndex(dir, names, useTrash) {
 async function deleteSessions(stateDb, fromSessionsView) {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? os.homedir();
   const { dir, sessions, registry } = await listSessions(folder, { stateDb });
-  const { dir: memDir, memories } = await listMemories(folder);
+  const project = await listMemories(folder);
+  // the global memories: those of the home folder, which the sessions started without a workspace folder keep; when the
+  // workspace's memory folder is that one (the home folder itself, or one autoMemoryDirectory for every project), only them
+  const home = await listMemories(os.homedir());
+  const memDir = project.dir;
+  const memories = samePath(project.dir, home.dir) ? [] : project.memories;
+  const globals = home.memories.map((m) => ({ ...m, global: true }));
   let auth;
   let cloud = [];
   try {
@@ -117,7 +127,7 @@ async function deleteSessions(stateDb, fromSessionsView) {
   } catch (e) {
     vscode.window.showWarningMessage(`Cloud sessions not listed: ${e.message}`);
   }
-  if (sessions.length === 0 && cloud.length === 0 && memories.length === 0) {
+  if (sessions.length === 0 && cloud.length === 0 && memories.length === 0 && globals.length === 0) {
     vscode.window.showInformationMessage(`No Claude Code sessions or memories for ${folder}.`);
     return;
   }
@@ -150,15 +160,21 @@ async function deleteSessions(stateDb, fromSessionsView) {
     description: `memory · ${iso(m.mtimeMs)} · ${m.description}`,
     session: m,
   }));
+  const glob = globals.map((m) => ({
+    label: `$(globe) ${m.title}`,
+    description: `global memory · ${iso(m.mtimeMs)} · ${m.description}`,
+    session: m,
+  }));
   const section = (label, list) =>
     (list.length ? [{ label: `${label} (${list.length})`, kind: vscode.QuickPickItemKind.Separator }, ...list] : []);
   const items = [...section("Sessions", free.filter((i) => !i.session.archived)),
     ...section("Archived sessions", free.filter((i) => i.session.archived)), ...section("Cloud", cloudFree),
-    ...section("Memories", mem), ...section("In use", [...busy, ...cloudBusy])];
+    ...section("Project memories", mem), ...section("Global memories", glob),
+    ...section("In use", [...busy, ...cloudBusy])];
   const ticked = await pickSessions(items, {
     matchOnDescription: true,
-    title: `Claude Code sessions of ${folder} and in the cloud, and the project's memories`,
-    placeholder: 'Tick what to remove; "Select" (title bar) ticks all, local, archived, cloud sessions or memories the filter shows',
+    title: `Claude Code sessions of ${folder} and in the cloud, the project's memories and the global ones`,
+    placeholder: 'Tick what to remove; "Select" (title bar) ticks all, local, archived, cloud sessions, project or global memories the filter shows',
   });
   const skipped = ticked?.filter((p) => p.inUse) ?? [];
   if (skipped.length) {
@@ -172,12 +188,16 @@ async function deleteSessions(stateDb, fromSessionsView) {
   const remote = picked.filter((p) => p.session.cloud).length;
   const total = local.reduce((n, p) => n + p.session.size, 0);
   const nMemories = (n) => `${n} memor${n === 1 ? "y" : "ies"}`;
-  const names = picked.slice(0, 15).map((p) => `• ${p.session.memory ? "Memory: " : ""}${p.session.title}`).join("\n") +
+  const nGlobal = memPicked.filter((p) => p.session.global).length;
+  const nProject = memPicked.length - nGlobal;
+  const kind = (s) => (s.global ? "Global memory: " : s.memory ? "Memory: " : "");
+  const names = picked.slice(0, 15).map((p) => `• ${kind(p.session)}${p.session.title}`).join("\n") +
     (picked.length > 15 ? "\n…" : "");
   const notes = [
     local.length ? `${local.length} session(s) on this PC, ${mb(total)}, in ${dir}` : "",
     remote ? `${remote} session(s) in the cloud: "${DELETE}" also removes them from claude.ai/code and the Claude app` : "",
-    memPicked.length ? `${nMemories(memPicked.length)} of this project, in ${memDir}; their lines leave MEMORY.md` : "",
+    nProject ? `${nMemories(nProject)} of this project, in ${memDir}; their lines leave MEMORY.md` : "",
+    nGlobal ? `${nMemories(nGlobal)} global, of the sessions started in ${os.homedir()}, in ${home.dir}; their lines leave its MEMORY.md` : "",
     "",
     local.length || memPicked.length ? `"${TRASH}": the sessions on this PC and the memories (with the old MEMORY.md) can be restored from the ${BIN}.` : "",
     `"${DELETE}": nothing can be restored.`,
@@ -187,7 +207,7 @@ async function deleteSessions(stateDb, fromSessionsView) {
     memPicked.length ? nMemories(memPicked.length) : ""].filter(Boolean).join(" and ");
   const answer = await vscode.window.showWarningMessage(
     `Remove ${what}?`,
-    { modal: true, detail: `${names}\n\n${notes.filter((n, i) => n || i === 3).join("\n")}` },
+    { modal: true, detail: `${names}\n\n${notes.filter((n, i) => n || i === 4).join("\n")}` },
     ...(local.length || memPicked.length ? [TRASH] : []), DELETE);
   if (answer !== TRASH && answer !== DELETE) return;
   const useTrash = answer === TRASH;
@@ -201,7 +221,7 @@ async function deleteSessions(stateDb, fromSessionsView) {
     try {
       if (s.memory) {
         await remove(s.file, useTrash);
-        removedMem.push(s.id);
+        removedMem.push(s.file);
         continue;
       }
       if (s.cloud) {
@@ -223,10 +243,14 @@ async function deleteSessions(stateDb, fromSessionsView) {
       failed.push(`${s.title}: ${e.message}`);
     }
   }
-  try {
-    await pruneMemoryIndex(memDir, removedMem, useTrash);
-  } catch (e) {
-    failed.push(`MEMORY.md not updated: ${e.message}`);
+  // one MEMORY.md per memory folder: the project's and the global one
+  for (const memFolder of new Set(removedMem.map((f) => path.dirname(f)))) {
+    try {
+      const gone = removedMem.filter((f) => path.dirname(f) === memFolder).map((f) => path.basename(f));
+      await pruneMemoryIndex(memFolder, gone, useTrash);
+    } catch (e) {
+      failed.push(`${path.join(memFolder, "MEMORY.md")} not updated: ${e.message}`);
+    }
   }
   if (failed.length) vscode.window.showErrorMessage(`Not removed: ${failed.join("; ")}`);
   // started from the Sessions view, so the view is on screen and can be shown again; elsewhere it may be hidden

@@ -6,6 +6,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { projectDir } = require("./sessions");
+const { memoryDir } = require("./memories");
 
 const exe = process.argv[2] || path.join(process.env.LOCALAPPDATA || "", "Programs", "Microsoft VS Code", "Code.exe");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "csd_it_"));
@@ -27,6 +28,22 @@ const files = {
   memOld: path.join(dir, "memory", "old_note.md"),
   memKept: path.join(dir, "memory", "kept_note.md"),
 };
+// the global memories: those of the home folder, under the fake config folder
+const globalDir = memoryDir(fs.realpathSync.native(os.homedir()), path.join(tmp, "claude"));
+if (path.relative(tmp, globalDir).startsWith("..")) {
+  // an autoMemoryDirectory in the real ~/.claude settings: the test would delete real memories
+  console.error(`FAILED: the global memory folder is ${globalDir}, outside the test folder`);
+  process.exit(1);
+}
+Object.assign(files, {
+  globIndex: path.join(globalDir, "MEMORY.md"),
+  globOld: path.join(globalDir, "old_global.md"),
+  globKept: path.join(globalDir, "kept_global.md"),
+});
+fs.mkdirSync(globalDir, { recursive: true });
+fs.writeFileSync(files.globIndex, "- [Old global](old_global.md) — gone\n- [Kept global](kept_global.md) — stays\n");
+fs.writeFileSync(files.globOld, "---\nname: old-global\ndescription: To delete\n---\nx\n");
+fs.writeFileSync(files.globKept, "---\nname: kept-global\ndescription: To keep\n---\ny\n");
 fs.mkdirSync(path.join(dir, "memory"));
 fs.writeFileSync(files.memIndex, "- [Old note](old_note.md) — gone\n- [Kept note](kept_note.md) — stays\n");
 fs.writeFileSync(files.memOld, "---\nname: old-note\ndescription: To delete\n---\nx\n");
@@ -37,6 +54,7 @@ fs.writeFileSync(path.join(files.oldSidecar, "tool_result.txt"), "x");
 const hourAgo = new Date(Date.now() - 3600e3);
 fs.utimesSync(files.oldFile, hourAgo, hourAgo);
 fs.utimesSync(files.memOld, hourAgo, hourAgo); // listed after kept_note.md, the newer one
+fs.utimesSync(files.globOld, hourAgo, hourAgo);
 fs.writeFileSync(files.newFile, user + line({ type: "ai-title", aiTitle: "Session in use" }));
 // in use only because a running process (this script) has it open: its transcript is as old as the other one
 fs.utimesSync(files.newFile, hourAgo, hourAgo);
@@ -56,7 +74,8 @@ const r = spawnSync(exe, [
 const out = `${r.stdout || ""}${r.stderr || ""}`;
 console.log(out.split("\n").filter((l) => /assert|fail/i.test(l)).slice(-20).join("\n"));
 // checked here too, so a test that never ran cannot pass
-const deleted = !fs.existsSync(files.oldFile) && !fs.existsSync(files.oldSidecar) && fs.existsSync(files.newFile);
+const deleted = !fs.existsSync(files.oldFile) && !fs.existsSync(files.oldSidecar) && fs.existsSync(files.newFile) &&
+  !fs.existsSync(files.globOld) && fs.existsSync(files.globKept);
 fs.rmSync(tmp, { recursive: true, force: true });
 if (r.status !== 0 || !deleted) {
   console.error(`FAILED: exit ${r.status}${r.error ? `, ${r.error.message}` : ""}`);
