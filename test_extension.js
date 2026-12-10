@@ -77,12 +77,13 @@ exports.run = async () => {
   await vscode.commands.executeCommand("claudeSessionDelete.deleteInSessionsView");
 
   const cloud = "$(cloud) Cloud one";
+  const local = "$(comment-discussion) Old session";
   assert.deepStrictEqual(listed.map((i) => i.label),
-    ["This PC", "Old session", "Cloud", cloud, "Memories", kept, gone, "In use", "$(lock) Session in use"],
-    "memories in their own section, the session in use listed apart");
-  const all = ["Old session", cloud, kept, gone];
+    ["Sessions (1)", local, "Cloud (1)", cloud, "Memories (2)", kept, gone, "In use (1)", "$(lock) Session in use"],
+    "each kind in its own section with its count, the session in use listed apart");
+  const all = [local, cloud, kept, gone];
   assert.deepStrictEqual(selections, [
-    ["Old session"], ["Old session", cloud], [cloud], [cloud, kept, gone], [], all, ["Old session", cloud], all, all,
+    [local], [local, cloud], [cloud], [cloud, kept, gone], [], all, [local, cloud], all, all,
   ], "Select / Unselect by scope, never the session in use; a dismissed menu changes nothing");
   assert.ok(warnings[0].startsWith("Skipped 1 session(s) in use"), `skip warning: ${warnings[0]}`);
   assert.strictEqual(warnings[1], "Remove 2 Claude Code session(s) and 1 memory?");

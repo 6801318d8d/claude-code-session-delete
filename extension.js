@@ -25,6 +25,7 @@ async function remove(p, useTrash) {
 const SCOPES = [
   { label: "All", description: "sessions and memories", has: () => true },
   { label: "All Local", description: "sessions on this PC", has: (s) => !s.cloud && !s.memory },
+  { label: "All Archived", description: "archived sessions on this PC", has: (s) => !s.cloud && !s.memory && s.archived },
   { label: "All Cloud", description: "cloud sessions", has: (s) => !!s.cloud },
   { label: "All Memories", description: "memories of this project", has: (s) => !!s.memory },
 ];
@@ -122,7 +123,7 @@ async function deleteSessions(stateDb, fromSessionsView) {
   }
   const why = registry ? "open in Claude Code: close it first" : "changed in the last 5 minutes: close it and wait";
   const free = sessions.filter((s) => !s.inUse).map((s) => ({
-    label: (s.archived ? "$(archive) " : "") + s.title,
+    label: `${s.archived ? "$(archive)" : "$(comment-discussion)"} ${s.title}`,
     description: `${s.archived ? "archived · " : ""}${iso(s.mtimeMs)} · ${mb(s.size)}`,
     session: s,
   }));
@@ -149,13 +150,15 @@ async function deleteSessions(stateDb, fromSessionsView) {
     description: `memory · ${iso(m.mtimeMs)} · ${m.description}`,
     session: m,
   }));
-  const section = (label, list) => (list.length ? [{ label, kind: vscode.QuickPickItemKind.Separator }, ...list] : []);
-  const items = [...section("This PC", free), ...section("Cloud", cloudFree), ...section("Memories", mem),
-    ...section("In use", [...busy, ...cloudBusy])];
+  const section = (label, list) =>
+    (list.length ? [{ label: `${label} (${list.length})`, kind: vscode.QuickPickItemKind.Separator }, ...list] : []);
+  const items = [...section("Sessions", free.filter((i) => !i.session.archived)),
+    ...section("Archived sessions", free.filter((i) => i.session.archived)), ...section("Cloud", cloudFree),
+    ...section("Memories", mem), ...section("In use", [...busy, ...cloudBusy])];
   const ticked = await pickSessions(items, {
     matchOnDescription: true,
     title: `Claude Code sessions of ${folder} and in the cloud, and the project's memories`,
-    placeholder: 'Tick what to remove; "Select" (title bar) ticks all, local, cloud sessions or memories the filter shows, e.g. type "archived"',
+    placeholder: 'Tick what to remove; "Select" (title bar) ticks all, local, archived, cloud sessions or memories the filter shows',
   });
   const skipped = ticked?.filter((p) => p.inUse) ?? [];
   if (skipped.length) {
